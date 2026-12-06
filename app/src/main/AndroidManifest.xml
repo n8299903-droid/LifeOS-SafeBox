@@ -5,6 +5,17 @@
         android:label="LifeOS"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:supportsRtl="true">
+        <receiver
+            android:name=".NextTaskWidgetProvider"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.lifeos.safebox.ACTION_WIDGET_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/next_task_widget_info" />
+        </receiver>
         <activity
             android:name=".MainActivity"
             android:exported="true">
