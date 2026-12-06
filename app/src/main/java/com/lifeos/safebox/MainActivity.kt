@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
+import android.app.TimePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -118,14 +119,14 @@ private fun HomeScreen(tasks: SnapshotStateList<String>, goals: SnapshotStateLis
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatPill(tasks.size.toString(), "задач")
-                    StatPill(tasks.count { it.startsWith("✓ ") }.toString(), "выполнено")
+                    StatPill(tasks.count { taskDone(it) }.toString(), "выполнено")
                     StatPill(goals.size.toString(), "целей")
                 }
             }
             Spacer(Modifier.height(20.dp))
             Text("Твой день", color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.padding(18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HomeTile("Задачи", "${tasks.count { !it.startsWith("✓ ") }} осталось", Icons.Default.CheckCircle, Modifier.weight(1f), onTasks)
+                HomeTile("Задачи", "${tasks.count { !taskDone(it) }} осталось", Icons.Default.CheckCircle, Modifier.weight(1f), onTasks)
                 HomeTile("Цели", "${goals.size} активных", Icons.Default.Flag, Modifier.weight(1f), onGoals)
             }
             Text("Быстрый доступ", color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
@@ -141,10 +142,12 @@ private fun HomeScreen(tasks: SnapshotStateList<String>, goals: SnapshotStateLis
             }
             Text("Фокус на сегодня", color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
             if (tasks.isEmpty()) Text("Пока чистый лист. Добавь первую задачу.", color = Muted, modifier = Modifier.padding(20.dp))
-            else tasks.take(3).forEach { task ->
-                Text(task.removePrefix("✓ "), color = if (task.startsWith("✓ ")) Muted else White,
-                    textDecoration = if (task.startsWith("✓ ")) TextDecoration.LineThrough else null,
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 5.dp))
+            else tasks.sortedBy { taskTime(it).ifBlank { "99:99" } }.take(3).forEach { task ->
+                Column(Modifier.padding(horizontal = 22.dp, vertical = 5.dp)) {
+                    Text(taskTitle(task), color = if (taskDone(task)) Muted else White,
+                        textDecoration = if (taskDone(task)) TextDecoration.LineThrough else null)
+                    if (taskTime(task).isNotBlank()) Text(taskTime(task), color = Purple, fontSize = 11.sp)
+                }
             }
         }
     }
@@ -170,26 +173,42 @@ private fun HomeTile(title: String, subtitle: String, icon: androidx.compose.ui.
     }
 }
 
+private const val TASK_SEPARATOR = "\u001F"
+private fun taskDone(raw: String) = raw.startsWith("✓ ")
+private fun taskTitle(raw: String): String = raw.removePrefix("✓ ").substringBefore(TASK_SEPARATOR)
+private fun taskTime(raw: String): String = raw.removePrefix("✓ ").substringAfter(TASK_SEPARATOR, "")
+
 @Composable
 private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
+    val context = LocalContext.current
     var adding by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    var selectedTime by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             PageHeader("Задачи", "Планируй дела и отмечай результат", Modifier.weight(1f))
-            IconButton(onClick = { adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(30.dp)) }
+            IconButton(onClick = { draft = ""; selectedTime = ""; adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(30.dp)) }
         }
         if (tasks.isEmpty()) EmptyState("Пока нет задач", "Нажми + и добавь первое дело.")
-        else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             items(tasks.toList()) { task ->
                 Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(16.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(task.startsWith("✓ "), { checked ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(taskDone(task), { checked ->
                             val i = tasks.indexOf(task)
-                            if (i >= 0) { tasks[i] = if (checked) "✓ ${task.removePrefix("✓ ")}" else task.removePrefix("✓ "); persist() }
+                            if (i >= 0) {
+                                tasks[i] = (if (checked) "✓ " else "") + taskTitle(task) + if (taskTime(task).isNotBlank()) TASK_SEPARATOR + taskTime(task) else ""
+                                persist()
+                            }
                         })
-                        Text(task.removePrefix("✓ "), Modifier.weight(1f), color = if (task.startsWith("✓ ")) Muted else White,
-                            textDecoration = if (task.startsWith("✓ ")) TextDecoration.LineThrough else null)
+                        Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
+                            Text(taskTitle(task), color = if (taskDone(task)) Muted else White, textDecoration = if (taskDone(task)) TextDecoration.LineThrough else null)
+                            Text(if (taskTime(task).isBlank()) "Время не задано" else "Время: " + taskTime(task), color = if (taskTime(task).isBlank()) Muted else Purple, fontSize = 11.sp)
+                        }
+                        IconButton(onClick = {
+                            draft = taskTitle(task); selectedTime = taskTime(task)
+                            tasks.remove(task); persist(); adding = true
+                        }) { Icon(Icons.Default.Edit, "Изменить", tint = Muted) }
                         IconButton(onClick = { tasks.remove(task); persist() }) { Icon(Icons.Default.DeleteOutline, "Удалить", tint = Muted) }
                     }
                 }
@@ -199,8 +218,27 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
     if (adding) AlertDialog(
         onDismissRequest = { adding = false },
         title = { Text("Новая задача") },
-        text = { OutlinedTextField(draft, { draft = it }, label = { Text("Что нужно сделать?") }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { if (draft.isNotBlank()) { tasks.add(draft.trim()); persist(); draft = ""; adding = false } }) { Text("Добавить") } },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(draft, { draft = it }, label = { Text("Что нужно сделать?") }, singleLine = true)
+                OutlinedButton(onClick = {
+                    val now = java.util.Calendar.getInstance()
+                    TimePickerDialog(context, { _, hour, minute ->
+                        selectedTime = String.format(Locale.US, "%02d:%02d", hour, minute)
+                    }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), true).show()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(8.dp))
+                    Text(if (selectedTime.isBlank()) "Выбрать время" else "Время: " + selectedTime)
+                }
+                if (selectedTime.isNotBlank()) TextButton(onClick = { selectedTime = "" }) { Text("Убрать время") }
+            }
+        },
+        confirmButton = { TextButton(onClick = {
+            if (draft.isNotBlank()) {
+                tasks.add(draft.trim() + if (selectedTime.isNotBlank()) TASK_SEPARATOR + selectedTime else "")
+                persist(); draft = ""; selectedTime = ""; adding = false
+            }
+        }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { adding = false }) { Text("Отмена") } },
         containerColor = CardBg
     )
