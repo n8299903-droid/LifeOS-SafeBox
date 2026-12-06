@@ -267,7 +267,7 @@ private fun SafeBoxScreen(vault: SecureVault) {
     var username by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<VaultEntry?>(null) }
-    val entries = remember { mutableStateListOf<VaultEntry>().apply { addAll(vault.entries()) } }
+    val entries = remember { mutableStateListOf<VaultEntry>() }
     val hasPin = vault.hasPin()
     Column(Modifier.fillMaxSize()) {
         PageHeader("SafeBox", "Твоё приватное хранилище")
@@ -288,7 +288,7 @@ private fun SafeBoxScreen(vault: SecureVault) {
                     Button(onClick = {
                         try {
                             if (hasPin) {
-                                if (vault.verifyPin(pin)) { unlocked = true; error = "" } else error = "Неверный PIN-код"
+                                if (vault.verifyPin(pin)) { entries.clear(); entries.addAll(vault.entries()); unlocked = true; error = "" } else error = "Неверный PIN-код"
                             } else { vault.setPin(pin); unlocked = true; error = "" }
                             pin = ""
                         } catch (e: Exception) { error = e.message ?: "Не удалось сохранить PIN" }
@@ -304,7 +304,7 @@ private fun SafeBoxScreen(vault: SecureVault) {
                     Text("Хранилище открыто", color = Color(0xFF9CE4B0), fontWeight = FontWeight.SemiBold)
                     Text("${entries.size} записей", color = Muted, fontSize = 12.sp)
                 }
-                IconButton(onClick = { unlocked = false }) { Icon(Icons.Default.Lock, "Заблокировать", tint = Purple) }
+                IconButton(onClick = { unlocked = false; entries.clear() }) { Icon(Icons.Default.Lock, "Заблокировать", tint = Purple) }
                 IconButton(onClick = { adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(29.dp)) }
             }
             if (entries.isEmpty()) EmptyState("Пока здесь пусто", "Добавь первый пароль или секретную заметку.")
