@@ -26,10 +26,11 @@ class NextTaskWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == WIDGET_REFRESH_ACTION) {
-            val manager = AppWidgetManager.getInstance(context)
-            val ids = manager.getAppWidgetIds(ComponentName(context, NextTaskWidgetProvider::class.java))
-            ids.forEach { updateWidget(context, manager, it) }
+        if (intent.action == WIDGET_REFRESH_ACTION ||
+            intent.action == Intent.ACTION_DATE_CHANGED ||
+            intent.action == Intent.ACTION_TIME_CHANGED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            refreshAll(context)
         }
     }
 
