@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_next_task_description">Показывает следующую задачу LifeOS и обратный отсчёт до неё</string>
+</resources>
