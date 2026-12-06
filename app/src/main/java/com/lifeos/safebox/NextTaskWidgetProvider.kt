@@ -56,16 +56,23 @@ class NextTaskWidgetProvider : AppWidgetProvider() {
                 if (separator < 0) return@mapNotNull null
                 val title = clean.substring(0, separator).trim()
                 val timeText = clean.substring(separator + 1).trim()
-                val time = try { LocalTime.parse(timeText, DateTimeFormatter.ofPattern("HH:mm", Locale.US)) } catch (_: Exception) { null }
-                if (title.isBlank() || time == null) null else title to time
+                val isEndOfDay = timeText == "24:00"
+                val time = try {
+                    if (isEndOfDay) LocalTime.MIDNIGHT
+                    else LocalTime.parse(timeText, DateTimeFormatter.ofPattern("HH:mm", Locale.US))
+                } catch (_: Exception) { null }
+                if (title.isBlank() || time == null) null else title to (time to if (isEndOfDay) 1L else 0L)
             }
-            val todayTask = parsed.mapNotNull { (title, time) ->
-                val at = today.atTime(time)
+            val todayTask = parsed.mapNotNull { (title, timeInfo) ->
+                val (time, dayOffset) = timeInfo
+                val at = today.plusDays(dayOffset).atTime(time)
                 if (at.isAfter(now)) ScheduledTask(title, at) else null
             }.minByOrNull { it.at }
             if (todayTask != null) return todayTask
-            return parsed.map { (title, time) -> ScheduledTask(title, today.plusDays(1).atTime(time)) }
-                .minByOrNull { it.at }
+            return parsed.map { (title, timeInfo) ->
+                val (time, dayOffset) = timeInfo
+                ScheduledTask(title, today.plusDays(1L + dayOffset).atTime(time))
+            }.minByOrNull { it.at }
         }
 
         private fun updateWidget(context: Context, manager: AppWidgetManager, widgetId: Int) {
