@@ -243,92 +243,325 @@ private data class CalendarEvent(val id: String, val title: String, val date: St
 
 @Composable
 private fun CalendarScreen(prefs: android.content.SharedPreferences) {
-    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val monthCalendar = remember {
+        java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_MONTH, 1)
+        }
+    }
+    var displayedMonth by remember { mutableStateOf(monthCalendar.clone() as java.util.Calendar) }
+    var selectedDate by remember { mutableStateOf(today) }
+    var editing by remember { mutableStateOf(false) }
+    var goalDraft by remember { mutableStateOf("") }
+    var notesDraft by remember { mutableStateOf("") }
+
+    val plans = remember {
+        mutableStateMapOf<String, Pair<String, String>>().apply {
+            try {
+                val raw = prefs.getString("calendar_day_plans", null)
+                if (!raw.isNullOrBlank()) {
+                    val json = org.json.JSONObject(raw)
+                    val keys = json.keys()
+                    while (keys.hasNext()) {
+                        val key = keys.next()
+                        val item = json.optJSONObject(key) ?: continue
+                        put(key, item.optString("goal") to item.optString("notes"))
+                    }
+                }
+            } catch (_: Exception) { clear() }
+        }
+    }
     val events = remember {
         mutableStateListOf<CalendarEvent>().apply {
-            val raw = prefs.getString("calendar_events", null)
-            if (!raw.isNullOrBlank()) {
-                try {
+            try {
+                val raw = prefs.getString("calendar_events", null)
+                if (!raw.isNullOrBlank()) {
                     val array = org.json.JSONArray(raw)
                     for (i in 0 until array.length()) {
                         val item = array.getJSONObject(i)
                         add(CalendarEvent(item.getString("id"), item.getString("title"), item.getString("date")))
                     }
-                } catch (_: Exception) { clear() }
-            }
+                }
+            } catch (_: Exception) { clear() }
         }
     }
-    var adding by remember { mutableStateOf(false) }
-    var draftTitle by remember { mutableStateOf("") }
-    var draftDate by remember { mutableStateOf(today) }
-    fun persistEvents() {
-        val array = org.json.JSONArray()
-        events.forEach { event ->
-            array.put(org.json.JSONObject().put("id", event.id).put("title", event.title).put("date", event.date))
-        }
-        prefs.edit().putString("calendar_events", array.toString()).apply()
+
+    val year = displayedMonth.get(java.util.Calendar.YEAR)
+    val month = displayedMonth.get(java.util.Calendar.MONTH)
+    val monthTitle = SimpleDateFormat("LLLL yyyy", Locale("ru")).format(displayedMonth.time)
+        .replaceFirstChar { it.uppercase() }
+    val firstDay = displayedMonth.get(java.util.Calendar.DAY_OF_WEEK)
+    val offset = (firstDay + 5) % 7
+    val daysInMonth = displayedMonth.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+    val dayNumbers = (1..42).map { index ->
+        val day = index - offset
+        if (day in 1..daysInMonth) day else 0
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PageHeader("Календарь", "Планы и важные даты", Modifier.weight(1f))
-            FilledIconButton(onClick = { draftTitle = ""; draftDate = today; adding = true },
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple, contentColor = Color.White)) {
-                Icon(Icons.Default.Add, contentDescription = "Добавить событие")
-            }
+    val selectedPlan = plans[selectedDate] ?: ("" to "")
+    val selectedEvents = events.filter { it.date == selectedDate }
+    val selectedLabel = try {
+        SimpleDateFormat("EEEE, d MMMM", Locale("ru")).format(
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDate)!!
+        ).replaceFirstChar { it.uppercase() }
+    } catch (_: Exception) { selectedDate }
+
+    fun persistPlans() {
+        val json = org.json.JSONObject()
+        plans.forEach { (date, value) ->
+            json.put(date, org.json.JSONObject().put("goal", value.first).put("notes", value.second))
         }
-        if (events.isEmpty()) {
-            EmptyState("Пока нет событий", "Нажми +, чтобы добавить встречу, дедлайн или напоминание.")
-        } else {
-            LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(events.sortedBy { it.date }, key = { it.id }) { event ->
-                    Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(16.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 7.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Event, null, tint = Purple)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(event.title, color = White, fontWeight = FontWeight.SemiBold)
-                                Text(event.date, color = Muted, fontSize = 12.sp)
-                            }
-                            IconButton(onClick = { events.remove(event); persistEvents() }) {
-                                Icon(Icons.Default.DeleteOutline, "Удалить событие", tint = Muted)
+        prefs.edit().putString("calendar_day_plans", json.toString()).apply()
+    }
+    fun shiftMonth(amount: Int) {
+        val next = displayedMonth.clone() as java.util.Calendar
+        next.add(java.util.Calendar.MONTH, amount)
+        next.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        displayedMonth = next
+    }
+    fun openEditor() {
+        val current = plans[selectedDate] ?: ("" to "")
+        goalDraft = current.first
+        notesDraft = current.second
+        editing = true
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            PageHeader("Календарь", "Выбирай день и задавай ему направление")
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = CardBg),
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                Column(Modifier.padding(15.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { shiftMonth(-1) }) {
+                            Icon(Icons.Default.ChevronLeft, "Предыдущий месяц", tint = Purple)
+                        }
+                        Text(
+                            monthTitle,
+                            modifier = Modifier.weight(1f),
+                            color = White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        IconButton(onClick = { shiftMonth(1) }) {
+                            Icon(Icons.Default.ChevronRight, "Следующий месяц", tint = Purple)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { label ->
+                            Text(
+                                label,
+                                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                                color = Muted,
+                                fontSize = 11.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    dayNumbers.chunked(7).forEach { week ->
+                        Row(Modifier.fillMaxWidth()) {
+                            week.forEach { day ->
+                                val dateKey = if (day == 0) "" else String.format(
+                                    Locale.US, "%04d-%02d-%02d", year, month + 1, day
+                                )
+                                val isSelected = dateKey.isNotEmpty() && dateKey == selectedDate
+                                val isToday = dateKey.isNotEmpty() && dateKey == today
+                                val hasContent = dateKey.isNotEmpty() &&
+                                    ((plans[dateKey]?.first?.isNotBlank() == true) ||
+                                     events.any { it.date == dateKey })
+                                Box(
+                                    modifier = Modifier.weight(1f).padding(2.dp).height(43.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(
+                                            when {
+                                                isSelected -> Purple
+                                                isToday -> Color(0xFF382653)
+                                                else -> Color.Transparent
+                                            }
+                                        )
+                                        .clickable(enabled = day != 0) { selectedDate = dateKey },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (day != 0) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                day.toString(),
+                                                color = if (isSelected) Color.White else White,
+                                                fontSize = 14.sp,
+                                                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                            if (hasContent) {
+                                                Box(
+                                                    Modifier.padding(top = 2.dp).size(4.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .background(if (isSelected) Color.White else Purple)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(8.dp)).background(Purple))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Есть планы", color = Muted, fontSize = 10.sp)
+                        Spacer(Modifier.width(16.dp))
+                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF382653)))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Сегодня", color = Muted, fontSize = 10.sp)
                     }
                 }
             }
         }
-    }
-    if (adding) AlertDialog(
-        onDismissRequest = { adding = false },
-        title = { Text("Новое событие") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(draftTitle, { draftTitle = it }, label = { Text("Название события") }, singleLine = true)
-                OutlinedTextField(draftDate, { draftDate = it.take(10) }, label = { Text("Дата (ГГГГ-ММ-ДД)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                Text("Например: 2026-12-25", color = Muted, fontSize = 11.sp)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val validDate = try {
-                    val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
-                    format.parse(draftDate) != null && format.format(format.parse(draftDate)!!) == draftDate
-                } catch (_: Exception) { false }
-                if (draftTitle.isNotBlank() && validDate) {
-                    events.add(CalendarEvent(UUID.randomUUID().toString(), draftTitle.trim(), draftDate))
-                    persistEvents()
-                    adding = false
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(selectedLabel, color = White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("Твой план на этот день", color = Muted, fontSize = 12.sp)
+                    }
+                    TextButton(onClick = { openEditor() }) {
+                        Icon(Icons.Default.Edit, null, tint = Purple, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(if (selectedPlan.first.isBlank() && selectedPlan.second.isBlank()) "Заполнить" else "Изменить")
+                    }
                 }
-            }, enabled = draftTitle.isNotBlank() && draftDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = { adding = false }) { Text("Отмена") } },
-        containerColor = CardBg
-    )
-}
+                Spacer(Modifier.height(9.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { openEditor() },
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF211A30)),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(Modifier.padding(17.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Flag, null, tint = Purple)
+                            Spacer(Modifier.width(8.dp))
+                            Text("ГЛАВНАЯ ЦЕЛЬ ДНЯ", color = Color(0xFFC9B5F5), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            selectedPlan.first.ifBlank { "Какой один важный результат ты хочешь получить сегодня?" },
+                            color = if (selectedPlan.first.isBlank()) Muted else White,
+                            fontSize = 16.sp,
+                            fontWeight = if (selectedPlan.first.isBlank()) FontWeight.Normal else FontWeight.SemiBold
+                        )
+                        if (selectedPlan.second.isNotBlank()) {
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(color = Color(0xFF40334F))
+                            Spacer(Modifier.height(10.dp))
+                            Text("Заметки", color = Muted, fontSize = 11.sp)
+                            Spacer(Modifier.height(4.dp))
+                            Text(selectedPlan.second, color = White, fontSize = 13.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("События", color = White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(7.dp))
+                if (selectedEvents.isEmpty()) {
+                    Text("На этот день пока нет событий.", color = Muted, fontSize = 12.sp)
+                } else {
+                    selectedEvents.forEach { event ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp),
+                            colors = CardDefaults.cardColors(containerColor = CardBg),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Event, null, tint = Purple)
+                                Spacer(Modifier.width(9.dp))
+                                Text(event.title, Modifier.weight(1f), color = White, fontSize = 13.sp)
+                                IconButton(onClick = {
+                                    events.remove(event)
+                                    val array = org.json.JSONArray()
+                                    events.forEach { e ->
+                                        array.put(org.json.JSONObject().put("id", e.id).put("title", e.title).put("date", e.date))
+                                    }
+                                    prefs.edit().putString("calendar_events", array.toString()).apply()
+                                }) {
+                                    Icon(Icons.Default.DeleteOutline, "Удалить", tint = Muted)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        val current = selectedDate
+                        val newEvent = CalendarEvent(UUID.randomUUID().toString(), "Новое событие", current)
+                        events.add(newEvent)
+                        val array = org.json.JSONArray()
+                        events.forEach { e ->
+                            array.put(org.json.JSONObject().put("id", e.id).put("title", e.title).put("date", e.date))
+                        }
+                        prefs.edit().putString("calendar_events", array.toString()).apply()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Default.Add, null)
+                    Spacer(Modifier.width(7.dp))
+                    Text("Добавить событие на этот день")
+                }
+            }
+        }
+    }
 
+    if (editing) {
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("План на $selectedLabel") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = goalDraft,
+                        onValueChange = { goalDraft = it },
+                        label = { Text("Самая важная цель дня") },
+                        placeholder = { Text("Что обязательно хочешь сделать?") },
+                        minLines = 2
+                    )
+                    OutlinedTextField(
+                        value = notesDraft,
+                        onValueChange = { notesDraft = it },
+                        label = { Text("Заметки и другие планы") },
+                        placeholder = { Text("Время, идеи, напоминания...") },
+                        minLines = 3
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (goalDraft.isBlank() && notesDraft.isBlank()) plans.remove(selectedDate)
+                    else plans[selectedDate] = goalDraft.trim() to notesDraft.trim()
+                    persistPlans()
+                    editing = false
+                }) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = false }) { Text("Отмена") }
+            },
+            containerColor = CardBg
+        )
+    }
+}
 @Composable
 private fun SafeBoxScreen(vault: SecureVault) {
     val context = LocalContext.current
