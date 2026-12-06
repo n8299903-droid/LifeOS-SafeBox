@@ -191,6 +191,11 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var selectedTime by remember { mutableStateOf("") }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var pickerHour by remember { mutableIntStateOf(8) }
+    var pickerMinute by remember { mutableIntStateOf(0) }
+    var hourMenu by remember { mutableStateOf(false) }
+    var minuteMenu by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -223,6 +228,65 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
             }
         }
     }
+    if (showTimePicker) AlertDialog(
+        onDismissRequest = { showTimePicker = false },
+        title = { Text("Выбрать время") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Выбери час и минуты", color = Muted, fontSize = 12.sp)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box {
+                        OutlinedButton(onClick = { hourMenu = true }) {
+                            Text(String.format(Locale.US, "%02d", pickerHour), fontSize = 25.sp)
+                        }
+                        DropdownMenu(expanded = hourMenu, onDismissRequest = { hourMenu = false }) {
+                            (0..24).forEach { hour ->
+                                DropdownMenuItem(
+                                    text = { Text(String.format(Locale.US, "%02d", hour)) },
+                                    onClick = {
+                                        pickerHour = hour
+                                        if (hour == 24) pickerMinute = 0
+                                        hourMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text(":", color = White, fontSize = 27.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                    Box {
+                        OutlinedButton(onClick = { if (pickerHour != 24) minuteMenu = true }, enabled = pickerHour != 24) {
+                            Text(String.format(Locale.US, "%02d", pickerMinute), fontSize = 25.sp)
+                        }
+                        DropdownMenu(expanded = minuteMenu, onDismissRequest = { minuteMenu = false }) {
+                            (0..59).forEach { minute ->
+                                DropdownMenuItem(
+                                    text = { Text(String.format(Locale.US, "%02d", minute)) },
+                                    onClick = { pickerMinute = minute; minuteMenu = false }
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    if (pickerHour == 24) "24:00 означает полночь в конце суток" else "Доступны все минуты от 00 до 59",
+                    color = Muted,
+                    fontSize = 11.sp
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                selectedTime = String.format(Locale.US, "%02d:%02d", pickerHour, pickerMinute)
+                showTimePicker = false
+            }) { Text("Готово") }
+        },
+        dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text("Отмена") } },
+        containerColor = CardBg
+    )
     if (adding) AlertDialog(
         onDismissRequest = { adding = false },
         title = { Text("Новая задача") },
@@ -230,10 +294,11 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(draft, { draft = it }, label = { Text("Что нужно сделать?") }, singleLine = true)
                 OutlinedButton(onClick = {
-                    val now = java.util.Calendar.getInstance()
-                    TimePickerDialog(context, { _, hour, minute ->
-                        selectedTime = String.format(Locale.US, "%02d:%02d", hour, minute)
-                    }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE), true).show()
+                    val parts = selectedTime.split(":")
+                    pickerHour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 24) ?: 8
+                    pickerMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+                    if (pickerHour == 24) pickerMinute = 0
+                    showTimePicker = true
                 }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Schedule, null); Spacer(Modifier.width(8.dp))
                     Text(if (selectedTime.isBlank()) "Выбрать время" else "Время: " + selectedTime)
