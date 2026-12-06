@@ -258,6 +258,7 @@ private fun CalendarScreen() {
 
 @Composable
 private fun SafeBoxScreen(vault: SecureVault) {
+    val context = LocalContext.current
     var unlocked by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
@@ -354,7 +355,7 @@ private fun SafeBoxScreen(vault: SecureVault) {
                 Text("Секрет: ${entry.secret}", color = White)
             } },
             confirmButton = { TextButton(onClick = {
-                val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText(entry.title, entry.secret))
                 selected = null
             }) { Text("Копировать") } },
