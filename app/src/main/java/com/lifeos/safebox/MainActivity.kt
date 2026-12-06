@@ -88,7 +88,10 @@ private fun LifeOsApp() {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 when (page) {
                     "Обзор" -> HomeScreen(tasks, goals, { page = "Задачи" }, { page = "Цели" })
-                    "Задачи" -> TasksScreen(tasks) { prefs.edit().putStringSet("tasks", tasks.toSet()).apply() }
+                    "Задачи" -> TasksScreen(tasks) {
+                        prefs.edit().putStringSet("tasks", tasks.toSet()).apply()
+                        updateLifeOsWidgets(this@MainActivity)
+                    }
                     "Цели" -> GoalsScreen(goals) { prefs.edit().putStringSet("goals", goals.toSet()).apply() }
                     "Календарь" -> CalendarScreen(prefs)
                     else -> SafeBoxScreen(vault, prefs, this@MainActivity)
