@@ -188,10 +188,11 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var selectedTime by remember { mutableStateOf("") }
+    var editingTask by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             PageHeader("Задачи", "Планируй дела и отмечай результат", Modifier.weight(1f))
-            IconButton(onClick = { draft = ""; selectedTime = ""; adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(30.dp)) }
+            IconButton(onClick = { draft = ""; selectedTime = ""; editingTask = null; adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(30.dp)) }
         }
         if (tasks.isEmpty()) EmptyState("Пока нет задач", "Нажми + и добавь первое дело.")
         else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -211,7 +212,7 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
                         }
                         IconButton(onClick = {
                             draft = taskTitle(task); selectedTime = taskTime(task)
-                            tasks.remove(task); persist(); adding = true
+                            editingTask = task; adding = true
                         }) { Icon(Icons.Default.Edit, "Изменить", tint = Muted) }
                         IconButton(onClick = { tasks.remove(task); persist() }) { Icon(Icons.Default.DeleteOutline, "Удалить", tint = Muted) }
                     }
@@ -239,8 +240,13 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = {
             if (draft.isNotBlank()) {
-                tasks.add(draft.trim() + if (selectedTime.isNotBlank()) TASK_SEPARATOR + selectedTime else "")
-                persist(); draft = ""; selectedTime = ""; adding = false
+                val updated = draft.trim() + if (selectedTime.isNotBlank()) TASK_SEPARATOR + selectedTime else ""
+                val old = editingTask
+                if (old != null) {
+                    val index = tasks.indexOf(old)
+                    if (index >= 0) tasks[index] = (if (taskDone(old)) "✓ " else "") + updated
+                } else tasks.add(updated)
+                persist(); draft = ""; selectedTime = ""; editingTask = null; adding = false
             }
         }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { adding = false }) { Text("Отмена") } },
@@ -634,7 +640,7 @@ private fun SafeBoxScreen(vault: SecureVault, prefs: android.content.SharedPrefe
     val entries = remember { mutableStateListOf<VaultEntry>() }
     val hasPin = vault.hasPin()
     val biometricAvailable = remember { BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS }
-    val biometricEnabled = prefs.getBoolean("safebox_biometric_enabled", false)
+    var biometricEnabled by remember { mutableStateOf(prefs.getBoolean("safebox_biometric_enabled", false)) }
     Column(Modifier.fillMaxSize()) {
         PageHeader("SafeBox", "Твоё приватное хранилище")
         if (!unlocked) {
@@ -682,7 +688,7 @@ private fun SafeBoxScreen(vault: SecureVault, prefs: android.content.SharedPrefe
                 }
                 if (biometricAvailable && !biometricEnabled) {
                     IconButton(onClick = {
-                        launchBiometric(activity, { prefs.edit().putBoolean("safebox_biometric_enabled", true).apply() }, { error = it })
+                        launchBiometric(activity, { prefs.edit().putBoolean("safebox_biometric_enabled", true).apply(); biometricEnabled = true }, { error = it })
                     }) { Icon(Icons.Default.Fingerprint, "Включить отпечаток", tint = Purple) }
                 }
                 IconButton(onClick = { unlocked = false; entries.clear() }) { Icon(Icons.Default.Lock, "Заблокировать", tint = Purple) }
