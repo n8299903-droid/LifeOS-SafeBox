@@ -5,6 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.os.Bundle
 import android.app.TimePickerDialog
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -43,7 +47,7 @@ private val Purple = Color(0xFF9B6BFF)
 private val Muted = Color(0xFFAAA5B8)
 private val White = Color(0xFFF5F1FF)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { LifeOsApp() }
@@ -87,7 +91,7 @@ private fun LifeOsApp() {
                     "Задачи" -> TasksScreen(tasks) { prefs.edit().putStringSet("tasks", tasks.toSet()).apply() }
                     "Цели" -> GoalsScreen(goals) { prefs.edit().putStringSet("goals", goals.toSet()).apply() }
                     "Календарь" -> CalendarScreen(prefs)
-                    else -> SafeBoxScreen(vault)
+                    else -> SafeBoxScreen(vault, prefs, this@MainActivity)
                 }
             }
         }
@@ -600,8 +604,24 @@ private fun CalendarScreen(prefs: android.content.SharedPreferences) {
         )
     }
 }
+private fun launchBiometric(activity: FragmentActivity, onSuccess: () -> Unit, onFailure: (String) -> Unit) {
+    val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity),
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { onSuccess() }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { onFailure(errString.toString()) }
+            override fun onAuthenticationFailed() { onFailure("Отпечаток не распознан") }
+        })
+    val info = BiometricPrompt.PromptInfo.Builder()
+        .setTitle("Открыть SafeBox")
+        .setSubtitle("Подтверди личность отпечатком пальца")
+        .setNegativeButtonText("Отмена")
+        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        .build()
+    prompt.authenticate(info)
+}
+
 @Composable
-private fun SafeBoxScreen(vault: SecureVault) {
+private fun SafeBoxScreen(vault: SecureVault, prefs: android.content.SharedPreferences, activity: FragmentActivity) {
     val context = LocalContext.current
     var unlocked by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
@@ -613,6 +633,8 @@ private fun SafeBoxScreen(vault: SecureVault) {
     var selected by remember { mutableStateOf<VaultEntry?>(null) }
     val entries = remember { mutableStateListOf<VaultEntry>() }
     val hasPin = vault.hasPin()
+    val biometricAvailable = remember { BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS }
+    val biometricEnabled = prefs.getBoolean("safebox_biometric_enabled", false)
     Column(Modifier.fillMaxSize()) {
         PageHeader("SafeBox", "Твоё приватное хранилище")
         if (!unlocked) {
@@ -639,6 +661,16 @@ private fun SafeBoxScreen(vault: SecureVault) {
                     }, enabled = pin.length >= 4, colors = ButtonDefaults.buttonColors(containerColor = Purple)) {
                         Text(if (hasPin) "Открыть SafeBox" else "Создать хранилище")
                     }
+                    if (hasPin && biometricEnabled && biometricAvailable) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(onClick = {
+                            launchBiometric(activity, { entries.clear(); entries.addAll(vault.entries()); unlocked = true; error = "" }, { error = it })
+                        }) {
+                            Icon(Icons.Default.Fingerprint, null)
+                            Spacer(Modifier.width(7.dp))
+                            Text("Открыть отпечатком")
+                        }
+                    }
                 }
             }
             Text("Данные остаются на этом устройстве. Секреты зашифрованы локально.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(22.dp))
@@ -647,6 +679,11 @@ private fun SafeBoxScreen(vault: SecureVault) {
                 Column(Modifier.weight(1f)) {
                     Text("Хранилище открыто", color = Color(0xFF9CE4B0), fontWeight = FontWeight.SemiBold)
                     Text("${entries.size} записей", color = Muted, fontSize = 12.sp)
+                }
+                if (biometricAvailable && !biometricEnabled) {
+                    IconButton(onClick = {
+                        launchBiometric(activity, { prefs.edit().putBoolean("safebox_biometric_enabled", true).apply() }, { error = it })
+                    }) { Icon(Icons.Default.Fingerprint, "Включить отпечаток", tint = Purple) }
                 }
                 IconButton(onClick = { unlocked = false; entries.clear() }) { Icon(Icons.Default.Lock, "Заблокировать", tint = Purple) }
                 IconButton(onClick = { adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(29.dp)) }
