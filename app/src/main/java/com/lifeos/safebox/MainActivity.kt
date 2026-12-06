@@ -85,7 +85,7 @@ private fun LifeOsApp() {
                     "Обзор" -> HomeScreen(tasks, goals, { page = "Задачи" }, { page = "Цели" })
                     "Задачи" -> TasksScreen(tasks) { prefs.edit().putStringSet("tasks", tasks.toSet()).apply() }
                     "Цели" -> GoalsScreen(goals) { prefs.edit().putStringSet("goals", goals.toSet()).apply() }
-                    "Календарь" -> CalendarScreen()
+                    "Календарь" -> CalendarScreen(prefs)
                     else -> SafeBoxScreen(vault)
                 }
             }
@@ -94,8 +94,8 @@ private fun LifeOsApp() {
 }
 
 @Composable
-private fun PageHeader(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
+private fun PageHeader(title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
         Text(title, color = White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
         Text(subtitle, color = Muted, fontSize = 13.sp)
@@ -176,7 +176,7 @@ private fun TasksScreen(tasks: SnapshotStateList<String>, persist: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PageHeader("Задачи", "Планируй дела и отмечай результат")
+            PageHeader("Задачи", "Планируй дела и отмечай результат", Modifier.weight(1f))
             IconButton(onClick = { adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(30.dp)) }
         }
         if (tasks.isEmpty()) EmptyState("Пока нет задач", "Нажми + и добавь первое дело.")
@@ -212,7 +212,7 @@ private fun GoalsScreen(goals: SnapshotStateList<String>, persist: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            PageHeader("Цели", "Держи важное перед глазами")
+            PageHeader("Цели", "Держи важное перед глазами", Modifier.weight(1f))
             IconButton(onClick = { adding = true }) { Icon(Icons.Default.AddCircle, "Добавить", tint = Purple, modifier = Modifier.size(30.dp)) }
         }
         if (goals.isEmpty()) EmptyState("Большие планы начинаются здесь", "Добавь цель, к которой хочешь прийти.")
@@ -239,21 +239,94 @@ private fun GoalsScreen(goals: SnapshotStateList<String>, persist: () -> Unit) {
     )
 }
 
+private data class CalendarEvent(val id: String, val title: String, val date: String)
+
 @Composable
-private fun CalendarScreen() {
-    val today = SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(Date())
-    Column(Modifier.fillMaxSize()) {
-        PageHeader("Календарь", "Сегодня, $today")
-        Card(Modifier.fillMaxWidth().padding(horizontal = 18.dp), colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(22.dp)) {
-            Column(Modifier.padding(20.dp)) {
-                Icon(Icons.Default.DateRange, null, tint = Purple, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.height(12.dp))
-                Text("Календарь событий", color = White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Text("Базовый экран календаря готов. Добавление событий и напоминания будут следующим этапом разработки.", color = Muted, fontSize = 13.sp)
+private fun CalendarScreen(prefs: android.content.SharedPreferences) {
+    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    val events = remember {
+        mutableStateListOf<CalendarEvent>().apply {
+            val raw = prefs.getString("calendar_events", null)
+            if (!raw.isNullOrBlank()) {
+                try {
+                    val array = org.json.JSONArray(raw)
+                    for (i in 0 until array.length()) {
+                        val item = array.getJSONObject(i)
+                        add(CalendarEvent(item.getString("id"), item.getString("title"), item.getString("date")))
+                    }
+                } catch (_: Exception) { clear() }
             }
         }
     }
+    var adding by remember { mutableStateOf(false) }
+    var draftTitle by remember { mutableStateOf("") }
+    var draftDate by remember { mutableStateOf(today) }
+    fun persistEvents() {
+        val array = org.json.JSONArray()
+        events.forEach { event ->
+            array.put(org.json.JSONObject().put("id", event.id).put("title", event.title).put("date", event.date))
+        }
+        prefs.edit().putString("calendar_events", array.toString()).apply()
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            PageHeader("Календарь", "Планы и важные даты", Modifier.weight(1f))
+            FilledIconButton(onClick = { draftTitle = ""; draftDate = today; adding = true },
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Purple, contentColor = Color.White)) {
+                Icon(Icons.Default.Add, contentDescription = "Добавить событие")
+            }
+        }
+        if (events.isEmpty()) {
+            EmptyState("Пока нет событий", "Нажми +, чтобы добавить встречу, дедлайн или напоминание.")
+        } else {
+            LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                items(events.sortedBy { it.date }, key = { it.id }) { event ->
+                    Card(colors = CardDefaults.cardColors(containerColor = CardBg), shape = RoundedCornerShape(16.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 7.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Event, null, tint = Purple)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(event.title, color = White, fontWeight = FontWeight.SemiBold)
+                                Text(event.date, color = Muted, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { events.remove(event); persistEvents() }) {
+                                Icon(Icons.Default.DeleteOutline, "Удалить событие", tint = Muted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (adding) AlertDialog(
+        onDismissRequest = { adding = false },
+        title = { Text("Новое событие") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(draftTitle, { draftTitle = it }, label = { Text("Название события") }, singleLine = true)
+                OutlinedTextField(draftDate, { draftDate = it.take(10) }, label = { Text("Дата (ГГГГ-ММ-ДД)") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Text("Например: 2026-12-25", color = Muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val validDate = try {
+                    val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+                    format.parse(draftDate) != null && format.format(format.parse(draftDate)!!) == draftDate
+                } catch (_: Exception) { false }
+                if (draftTitle.isNotBlank() && validDate) {
+                    events.add(CalendarEvent(UUID.randomUUID().toString(), draftTitle.trim(), draftDate))
+                    persistEvents()
+                    adding = false
+                }
+            }, enabled = draftTitle.isNotBlank() && draftDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = { adding = false }) { Text("Отмена") } },
+        containerColor = CardBg
+    )
 }
 
 @Composable
