@@ -50,12 +50,12 @@ private val White = Color(0xFFF5F1FF)
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { LifeOsApp() }
+        setContent { LifeOsApp(this@MainActivity) }
     }
 }
 
 @Composable
-private fun LifeOsApp() {
+private fun LifeOsApp(activity: FragmentActivity) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("lifeos_data", Context.MODE_PRIVATE) }
     val vault = remember { SecureVault(context) }
@@ -90,11 +90,11 @@ private fun LifeOsApp() {
                     "Обзор" -> HomeScreen(tasks, goals, { page = "Задачи" }, { page = "Цели" })
                     "Задачи" -> TasksScreen(tasks) {
                         prefs.edit().putStringSet("tasks", tasks.toSet()).apply()
-                        updateLifeOsWidgets(this@MainActivity)
+                        updateLifeOsWidgets(activity)
                     }
                     "Цели" -> GoalsScreen(goals) { prefs.edit().putStringSet("goals", goals.toSet()).apply() }
                     "Календарь" -> CalendarScreen(prefs)
-                    else -> SafeBoxScreen(vault, prefs, this@MainActivity)
+                    else -> SafeBoxScreen(vault, prefs, activity)
                 }
             }
         }
